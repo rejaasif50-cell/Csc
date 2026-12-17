@@ -7,6 +7,8 @@
 #letter{white-space:pre-wrap;font-weight:400;text-align:left}#letter i{font:inherit}footer{gap:2%;grid-template-columns:52% 46%}footer:empty{display:none}
 details{margin-bottom:18px;border-bottom:1px solid #cee0da;padding-bottom:14px}summary{cursor:pointer;background:#e1f2ee;border-radius:9px;padding:12px;font-weight:bold}textarea{width:100%;resize:vertical;border:1px solid #abcac2;border-radius:8px;padding:9px;font:16px/1.55 "Noto Sans Bengali",sans-serif;color:#153c3a}details button{font-size:14px;padding:7px 9px;margin:3px 2px;background:#edf3f2}#saveTpl{background:#106555;color:white}#notice{display:block;color:#975405;font-size:14px}#tools{margin:8px 0}section{align-self:start;position:sticky;top:8px}
 @media print{section{position:static}}
+mark{background:#fff0b9;cursor:pointer;color:#604510}dialog{border:0;border-radius:14px;max-width:min(92vw,420px);color:#153c3a}dialog button{margin:4px;font-size:15px}dialog::backdrop{background:#103e3c88}#mapHelp{font-size:14px;margin:10px 0}#letter i{cursor:pointer}#letter i:hover{background:#dff2ed}
+@media print{mark{background:none;color:inherit}#mapHelp,dialog{display:none}}
 </style>
 <header><div><b>আবেদনপত্র</b><small>বাংলা আবেদনপত্র · A4</small></div><button onclick="print()">প্রিন্ট / PDF</button></header>
 <main><aside><details><summary>✎ &nbsp; টেমপ্লেট বদলান / Edit Template</summary>
@@ -20,7 +22,8 @@ details{margin-bottom:18px;border-bottom:1px solid #cee0da;padding-bottom:14px}s
 <button id="resetTpl">মূল ফরম্যাট ফিরিয়ে আনুন</button>
 <small>শুধু এই ব্রাউজারে সেভ হবে। অন্য ডিভাইসে নিতে Export ও Import ব্যবহার করুন। সাধারণ TXT ফাইল মূল আবেদন বদলাবে, নিচের দুই অংশ খালি হবে।</small>
 <output id="notice" role="status"></output></details><nav>আবেদনকারীর তথ্য<button id="clearAll">মুছুন</button></nav><div id="fields"></div><a href="#preview">আবেদনপত্র দেখুন ↓</a><button onclick="print()">প্রিন্ট করুন / PDF সেভ করুন</button><small>তথ্য এই ডিভাইসেই থাকে। ফাঁকা ঘরে প্রিন্টের পর হাতে লিখতে পারবেন।</small></aside>
-<section id="preview"><nav>প্রিভিউ <span>● A4 · ১ পৃষ্ঠা</span></nav><div id="frame"><article id="paper"><div id="letter"><div id="bodyText"></div><footer><div id="leftText"></div><div id="rightText"></div></footer></div></article></div></section></main>
+<section id="preview"><nav>প্রিভিউ <span>● A4 · ১ পৃষ্ঠা</span></nav><div id="mapHelp">হলুদ ফাঁকা জায়গা বা সবুজ তথ্যে চাপ দিয়ে সঠিক ঘর বাছুন।</div><div id="frame"><article id="paper"><div id="letter"><div id="bodyText"></div><footer><div id="leftText"></div><div id="rightText"></div></footer></div></article></div></section></main>
+<dialog id="pick"><strong>এখানে কোন তথ্য বসবে?</strong><p id="contextLine"></p><div id="choices"></div><button onclick="pick.close()">বাতিল</button></dialog>
 <script>
 const inputs=['নাম','পিতা/স্বামীর নাম','জব কার্ড নম্বর','মোবাইল নম্বর','গ্রাম','গ্রাম পঞ্চায়েত','ব্লক','জেলা','তারিখ'].map((s,n)=>{
  const l=document.createElement('label'),x=document.createElement('input');l.textContent=s;x.maxLength=80;x.autocomplete='off';if(n===3)x.type='tel';if(n===8)x.type='date';l.append(x);fields.append(l);return x
@@ -48,15 +51,60 @@ inputs.forEach((x,n)=>{
  btn.onclick=()=>{active.focus();active.setRangeText('{{'+keys[n]+'}}',active.selectionStart,active.selectionEnd,'end');changed()}
  tools.append(btn)
 })
+const labels=inputs.map(x=>x.parentNode.textContent)
+const rules=[
+ [1,/(?:পিতা|বাবা|স্বামী|অভিভাবক|মাতা)(?:র)?(?:\s*[/বা]+\s*স্বামীর?)?(?:\s*নাম)?$|(?:father|husband|guardian)(?:'s)?(?:\s*name)?$/iu],
+ [2,/জব\s*কার্ড(?:ের)?(?:\s*(?:নং|নম্বর|নাম্বার))?$|job\s*card(?:\s*(?:no|number))?$/iu],
+ [3,/(?:মোবাইল|ফোন|যোগাযোগ)(?:\s*(?:নং|নম্বর|নাম্বার))?$|(?:mobile|phone)(?:\s*(?:no|number))?$/iu],
+ [5,/(?:গ্রাম\s*)?পঞ্চায়েত(?:ের\s*নাম)?$|(?:gram\s*panchayat|gp)$/iu],
+ [4,/(?:গ্রাম|গ্রামের নাম|village)$/iu],
+ [6,/(?:ব্লক|ব্লকের নাম|block)$/iu],[7,/(?:জেলা|জেলার নাম|district)$/iu],
+ [8,/(?:তারিখ|date)$/iu],[0,/(?:নাম|name|আমি)$/iu]
+]
+function detect(before,after){
+ const a=before.normalize().replace(/[\s:ঃ,–—\-।]+$/gu,''),b=after.trimStart().normalize()
+ if(/স্বাক্ষর|signature/i.test(a))return -1
+ for(const [n,re] of rules)if(re.test(a))return n
+ if(/^গ্রাম\s*পঞ্চায়েত/u.test(b))return 5
+ if(/^গ্রাম/u.test(b))return 4
+ if(/^ব্লক/u.test(b))return 6
+ if(/^জেলা/u.test(b))return 7
+ return -1
+}
+function choose(j,pos,token){
+ const x=areas[j],v=x.value
+ contextLine.textContent=v.slice(Math.max(0,pos-22),pos)+' [ … ] '+v.slice(pos+token.length,pos+token.length+22)
+ choices.replaceChildren()
+ labels.forEach((label,n)=>{
+ const btn=document.createElement('button');btn.textContent=label
+ btn.onclick=()=>{
+ x.value=v.slice(0,pos)+'{{'+keys[n]+'}}'+v.slice(pos+token.length)
+ pick.close();changed()
+ {saveTpl.click();mapHelp.textContent=notice.textContent+' সবুজ তথ্য বা হলুদ অংশে চাপ দিয়ে ঘর বদলান।'}
+ };choices.append(btn)
+ })
+ pick.showModal()
+}
 function update(){
  [bodyText,leftText,rightText].forEach((el,j)=>{
  el.replaceChildren()
- for(const part of areas[j].value.split(/(\{\{[a-z]+\}\})/g)){
- let n=part.startsWith('{{')?keys.indexOf(part.slice(2,-2)):-1
- if(n<0){el.append(part);continue}
- let v=inputs[n].value.trim();if(n===8)v=v.split('-').reverse().join('/')
- const span=document.createElement('i');span.textContent=v||'.'.repeat(j?36:24);el.append(span)
+ const raw=areas[j].value
+ let last=0
+ for(const m of raw.matchAll(/\{\{\s*([^{}\n]+?)\s*\}\}|\.{3,}|…+|_{3,}|⋯+/gu)){
+ const pos=m.index,token=m[0],before=raw.slice(0,pos).split('\n').pop(),after=raw.slice(pos+token.length).split('\n')[0]
+ el.append(raw.slice(last,pos));last=pos+token.length
+ let n=m[1]?keys.indexOf(m[1].toLowerCase()):detect(before,after)
+ if(m[1]&&n<0)n=labels.findIndex(l=>l.normalize()===m[1].normalize())
+ if(n<0&&/স্বাক্ষর|signature/i.test(before)){el.append(token);continue}
+ let v=n<0?token:inputs[n].value.trim()
+ if(n===8)v=v.split('-').reverse().join('/')
+ const span=document.createElement(n<0?'mark':'i')
+ span.textContent=v||'.'.repeat(j?36:24)
+ span.title=labels[n]||'তথ্য বাছুন'
+ span.onclick=()=>choose(j,pos,token)
+ el.append(span)
  }
+ el.append(raw.slice(last))
  })
  fit()
 }
@@ -74,6 +122,13 @@ let parts=(await f.text()).replace(/\r\n?/g,'\n').split(sep)
 if(parts.length===1)parts.push('','')
 if(parts.length!==3||!parts[0].trim()){notice.textContent='সঠিক TXT ফাইল দিন।';return}
 loadTpl(parts)}
+areas[0].addEventListener('paste',e=>{
+ const x=areas[0],v=e.clipboardData.getData('text')
+ if(x.selectionStart===0&&x.selectionEnd===x.value.length&&/নাম\s*[:ঃ–-]/.test(v)&&/জব কার্ড|মোবাইল/.test(v)&&areas[1].value===initial[1]){
+ areas[1].value=''
+ if(/সংযুক্তি/.test(v)&&areas[2].value===initial[2])areas[2].value=''
+ }
+})
 loadTpl(saved)
 function resize(){
  const box=document.getElementById('frame'),k=Math.min(1,preview.clientWidth/794)
